@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+  engineType = "client"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+model Workflow {
+  id String @id
+  name String
+  steps Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@map("workflows")
+}
+model Run {
+  id String @id
+  workflowId String @map("workflow_id")
+  payload Json
+  idempotencyKey String @map("idempotency_key")
+  payloadHash String @map("payload_hash")
+  status String @default("running")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  @@unique([workflowId,idempotencyKey])
+  @@map("runs")
+}
+model Task {
+  id String @id
+  runId String @map("run_id")
+  stepId String @map("step_id")
+  input Json
+  status String @default("pending")
+  attempts Int @default(0)
+  leaseToken String? @map("lease_token")
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz(6)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(6)
+  output Json?
+  error String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  @@unique([runId,stepId])
+  @@map("tasks")
+}
+model Alert {
+  id String @id
+  runId String @map("run_id")
+  stepId String @map("step_id")
+  score Float
+  detail String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  @@map("alerts")
+}

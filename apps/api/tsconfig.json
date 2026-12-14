@@ -1,0 +1,1 @@
+{"compilerOptions":{"module":"NodeNext","moduleResolution":"NodeNext","target":"ES2023","lib":["ES2023"],"esModuleInterop":true,"strict":true,"skipLibCheck":true,"rootDir":"src","outDir":"dist"},"include":["src"]}
