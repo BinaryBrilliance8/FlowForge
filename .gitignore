@@ -1,0 +1,15 @@
+node_modules
+.env*
+!.env.example
+.venv
+dist
+.next
+.turbo
+*.tsbuildinfo
+*.log
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+reports/local
+.DS_Store

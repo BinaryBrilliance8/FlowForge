@@ -1,0 +1,21 @@
+{
+  "tasks": {
+    "build": {
+      "outputs": [
+        "dist/**",
+        ".next/**",
+        "!.next/cache/**"
+      ],
+      "env": [
+        "NEXT_PUBLIC_API_URL",
+        "NEXT_TELEMETRY_DISABLED",
+        "DATABASE_URL"
+      ]
+    },
+    "typecheck": {},
+    "lint": {},
+    "test": {
+      "cache": false
+    }
+  }
+}
