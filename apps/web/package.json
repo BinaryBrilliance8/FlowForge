@@ -2,7 +2,9 @@
   "name": "@flow/web",
   "private": true,
   "version": "1.0.0",
-  "engines": {"node": ">=22.14"},
+  "engines": {
+    "node": ">=22.14"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
