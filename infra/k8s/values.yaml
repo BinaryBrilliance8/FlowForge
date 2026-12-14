@@ -1,0 +1,47 @@
+# Build and push these images before deployment. Use immutable digests in a cluster.
+images:
+  api: flowforge-api:local
+  worker: flowforge-worker:local
+  anomaly: flowforge-anomaly-engine:local
+  web: flowforge-web:local
+imagePullSecrets: []
+# External dependencies. Database and Redis credentials go in the Secret.
+kafkaBrokers: "kafka:9092"
+actionOrigin: "https://actions.flowforge.test"
+llmUrl: "https://models.flowforge.test/v1/chat/completions"
+llmModel: "auto"
+leaseMs: 15000
+workerConcurrency: 8
+maxAttempts: 3
+# Reference an existing Secret by default. The chart never creates dummy credentials.
+secret:
+  name: flowforge-runtime
+  create: false
+  data: {}
+ingress:
+  className: nginx
+  host: flowforge.test
+  tlsSecret: flowforge-tls
+autoscaling:
+  min: 2
+  max: 8
+  cpu: 70
+  # Enable only when an adapter provides a namespace-scoped total group lag.
+  lag:
+    enabled: false
+    metric: flow_tasks_group_lag
+    perWorker: 100
+resources:
+  api:
+    requests: {cpu: 200m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
+  worker:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
+  anomaly:
+    requests: {cpu: 300m, memory: 384Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  web:
+    requests: {cpu: 100m, memory: 192Mi}
+    limits: {cpu: "1", memory: 512Mi}
+

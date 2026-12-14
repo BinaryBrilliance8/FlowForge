@@ -1,0 +1,40 @@
+{{- if gt (int .Values.autoscaling.max) 16 -}}
+{{- fail "worker replica cap exceeds the 16 flow.tasks partitions" -}}
+{{- end -}}
+{{- if gt (int .Values.autoscaling.min) (int .Values.autoscaling.max) -}}
+{{- fail "autoscaling.min cannot exceed autoscaling.max" -}}
+{{- end -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "flow.base" . }}-worker
+  labels: {{- include "flow.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "flow.base" . }}-worker
+  minReplicas: {{ .Values.autoscaling.min }}
+  maxReplicas: {{ .Values.autoscaling.max }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 30
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.autoscaling.cpu }}
+    {{- if .Values.autoscaling.lag.enabled }}
+    - type: External
+      external:
+        metric:
+          name: {{ .Values.autoscaling.lag.metric | quote }}
+        target:
+          type: AverageValue
+          averageValue: {{ .Values.autoscaling.lag.perWorker | quote }}
+    {{- end }}
+

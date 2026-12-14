@@ -1,0 +1,136 @@
+{{- $components := dict
+ "api" (dict "port" 8080 "secrets" (list "DATABASE_URL" "REDIS_URL" "ADMIN_TOKEN" "WEBHOOK_SECRET"))
+ "worker" (dict "port" 8081 "secrets" (list "DATABASE_URL" "REDIS_URL" "LLM_KEY"))
+ "anomaly" (dict "port" 8000 "secrets" (list "DATABASE_URL" "REDIS_URL"))
+ "web" (dict "port" 3000 "secrets" (list))
+}}
+{{- range $name, $spec := $components }}
+{{- $service := printf "%s-%s" (include "flow.base" $) $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "flow.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "flow.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+  ports:
+    - name: http
+      port: {{ $spec.port }}
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $service }}
+  labels:
+    {{- include "flow.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $name }}
+spec:
+  {{- if ne $name "worker" }}
+  replicas: {{ ternary 1 2 (eq $name "anomaly") }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "flow.labels" $ | nindent 6 }}
+      app.kubernetes.io/component: {{ $name }}
+  template:
+    metadata:
+      labels:
+        {{- include "flow.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $name }}
+      {{- if ne $name "web" }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $spec.port | quote }}
+        prometheus.io/path: "/metrics"
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ $name }}
+          image: {{ required (printf "images.%s is required" $name) (index $.Values.images $name) | quote }}
+          imagePullPolicy: IfNotPresent
+          {{- if eq $name "worker" }}
+          command: ["node", "apps/worker/dist/main.js"]
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: {{ $spec.port }}
+          {{- if eq $name "web" }}
+          env:
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            - name: PORT
+              value: "3000"
+          {{- else }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "flow.base" $ }}-config
+          env:
+            {{- range $key := $spec.secrets }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secret.name is required" $.Values.secret.name | quote }}
+                  key: {{ $key }}
+            {{- end }}
+          {{- end }}
+          startupProbe:
+            httpGet:
+              path: {{ ternary "/" "/livez" (eq $name "web") | quote }}
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: {{ ternary "/" "/healthz" (eq $name "web") | quote }}
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: {{ ternary "/" "/livez" (eq $name "web") | quote }}
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources: {{- index $.Values.resources $name | toYaml | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}
+

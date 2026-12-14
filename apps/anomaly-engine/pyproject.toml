@@ -1,0 +1,13 @@
+[tool.mypy]
+strict = true
+python_version = "3.14"
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "aiokafka.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
