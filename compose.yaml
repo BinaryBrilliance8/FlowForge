@@ -1,0 +1,131 @@
+name: flowforge
+x-config: &cfg
+  DATABASE_URL: postgresql://flow:flow-local@postgres:5432/flow
+  REDIS_URL: redis://redis:6379
+  KAFKA_BROKERS: kafka:9092
+  MOCK_LLM: "${MOCK_LLM:-true}"
+x-back: &back
+  build: {context: ., target: backend}
+  init: true
+  stop_grace_period: 35s
+x-check: &check
+  interval: 4s
+  retries: 40
+  timeout: 5s
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: flow, POSTGRES_PASSWORD: flow-local, POSTGRES_DB: flow}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      <<: *check
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","flow"]
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      <<: *check
+      test: ["CMD","redis-cli","ping"]
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 500
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    volumes: ["log:/var/lib/kafka/data"]
+    healthcheck:
+      interval: 8s
+      retries: 30
+      timeout: 12s
+      test: ["CMD-SHELL","/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
+  api:
+    <<: *back
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      <<: *cfg
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-flow_local_demo_admin_rotate_2026}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET:-flow_local_webhook_signing_demo_only_2026}"
+      WEB_ORIGIN: "${WEB_ORIGIN:-http://127.0.0.1:3090}"
+      ENABLE_FIXTURES: "${ENABLE_FIXTURES:-true}"
+    command: ["sh","-ec","node_modules/.bin/prisma migrate deploy --schema apps/api/prisma/schema.prisma && exec node apps/api/dist/main.js"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      <<: *check
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  worker:
+    <<: *back
+    environment:
+      <<: *cfg
+      ACTION_ORIGIN: "${ACTION_ORIGIN:-http://api:8080}"
+      LLM_URL: "${LLM_URL:-}"
+      LLM_KEY: "${LLM_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-auto}"
+      LEASE_MS: "6000"
+      MAX_ATTEMPTS: "3"
+    command: ["node","apps/worker/dist/main.js"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *check
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8081/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  anomaly-engine:
+    build: ./apps/anomaly-engine
+    environment: *cfg
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *check
+      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3)"]
+  web:
+    build:
+      context: .
+      target: frontend
+      args:
+        NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://127.0.0.1:8090}"
+    ports: ["127.0.0.1:3090:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      <<: *check
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9091:9090"]
+    volumes: ["./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    healthcheck:
+      <<: *check
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:9090/-/ready"]
+  grafana:
+    image: grafana/grafana:12.1.0
+    ports: ["127.0.0.1:3010:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      <<: *check
+      test: ["CMD","wget","-q","-O","/dev/null","http://127.0.0.1:3000/api/health"]
+volumes:
+  pg:
+  log:

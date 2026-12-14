@@ -1,0 +1,6 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: flowforge
+    static_configs:
+      - targets: ["api:8080","worker:8081","anomaly-engine:8000"]
