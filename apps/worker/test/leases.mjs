@@ -38,6 +38,13 @@ export async function exercise(db) {
   assert.equal(await repo.renew(old), false);
   assert.equal(await repo.finish(old, success, 15), "stale");
   assert.equal((await db.query("SELECT * FROM outbox")).rows.length, 0);
+  // Force a duplicate child after the parent's UPDATE. The whole transaction must roll back.
+  await assert.rejects(
+    repo.finish(replacement, { ...success, next: "start" }, 80),
+    { code: "23505" },
+  );
+  assert.equal(await repo.renew(replacement), true);
+  assert.equal((await db.query("SELECT * FROM outbox")).rows.length, 0);
   assert.equal(await repo.finish(replacement, success, 100), "completed");
   assert.equal(await repo.finish(replacement, success, 110), "stale");
   assert.equal(await repo.claim("job"), undefined);

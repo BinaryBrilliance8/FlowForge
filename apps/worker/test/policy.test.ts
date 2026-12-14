@@ -181,3 +181,9 @@ test("live adapter enforces the decision schema before branching", async (t) => 
     output: { approved: false, summary: "review" },
   });
 });
+
+test("Compose passes an empty optional model URL in demo mode", () => {
+  assert.equal(settings.safeParse({ ...env, MOCK_LLM: "true", LLM_URL: "" }).success, true);
+  assert.equal(settings.safeParse({ ...env, LLM_URL: "invalid" }).success, false);
+  assert.equal(settings.safeParse({ ...env, ACTION_ORIGIN: "" }).success, false);
+});

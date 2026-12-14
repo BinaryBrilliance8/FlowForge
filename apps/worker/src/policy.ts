@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const httpUrl = z.url({ protocol: /^https?$/ }).refine((raw) => {
-  const url = new URL(raw);
+  const url = URL.parse(raw); if (!url) return false;
   return !url.username && !url.password && !url.hash;
 });
 export const settings = z
@@ -13,7 +13,7 @@ export const settings = z
       .transform((s) => s.split(",").map((x) => x.trim()))
       .pipe(z.array(z.string().min(1)).min(1)),
     ACTION_ORIGIN: httpUrl.refine((raw) => {
-      const url = new URL(raw);
+      const url = URL.parse(raw); if (!url) return false;
       return url.pathname === "/" && !url.search;
     }),
     MOCK_LLM: z
