@@ -1,0 +1,49 @@
+{
+  "baseline_events_per_seed": 192,
+  "isolation_forest": {
+    "f1": 0.632827,
+    "fn": 1222,
+    "fp": 6272,
+    "precision": 0.507306,
+    "recall": 0.840885,
+    "tn": 27008,
+    "tp": 6458
+  },
+  "numpy": "2.5.5",
+  "positive_events": 7680,
+  "seeds": [
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51
+  ],
+  "sklearn": "1.10.0",
+  "source": "synthetic latency drift, no hard errors",
+  "static_p95": {
+    "f1": 0.655572,
+    "fn": 3150,
+    "fp": 1610,
+    "precision": 0.737785,
+    "recall": 0.589844,
+    "tn": 31670,
+    "tp": 4530
+  },
+  "test_events": 40960,
+  "unit": "event at the right edge of each causal window, before alert cooldown",
+  "window_median_p95": {
+    "f1": 0.742216,
+    "fn": 934,
+    "fp": 3752,
+    "precision": 0.642599,
+    "recall": 0.878385,
+    "tn": 29528,
+    "tp": 6746
+  },
+  "window_size": 16
+}

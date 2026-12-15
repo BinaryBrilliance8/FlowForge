@@ -1,0 +1,21 @@
+{
+  "submitted": 500,
+  "completed": 500,
+  "failed": 0,
+  "total_effects": 500,
+  "missing_effects": 0,
+  "duplicate_side_effects": 0,
+  "claimed_tasks": 1000,
+  "dispatch_p99_ms": 23335.776,
+  "elapsed_ms": 29811,
+  "completed_workflows_per_second": 16.77,
+  "victim": {
+    "signal": "SIGKILL",
+    "exit_code": 137,
+    "attempts": 2,
+    "deliveries": 2,
+    "effects": 1,
+    "recovery_ms": 10827
+  },
+  "dlq_replay_succeeded": true
+}

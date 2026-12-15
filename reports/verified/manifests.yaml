@@ -1,0 +1,595 @@
+---
+# Source: flowforge/templates/config.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: proof-flowforge-config
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+data:
+  KAFKA_BROKERS: "kafka:9092"
+  WEB_ORIGIN: "https://flowforge.test"
+  ENABLE_FIXTURES: "false"
+  ACTION_ORIGIN: "https://actions.flowforge.test"
+  LLM_URL: "https://models.flowforge.test/v1/chat/completions"
+  LLM_MODEL: "auto"
+  MOCK_LLM: "false"
+  LEASE_MS: "15000"
+  WORKER_CONCURRENCY: "8"
+  MAX_ATTEMPTS: "3"
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: proof-flowforge-anomaly
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: anomaly
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: anomaly
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: proof-flowforge-api
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: proof-flowforge-web
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: proof-flowforge-worker
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: worker
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: worker
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proof-flowforge-anomaly
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: anomaly
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flowforge
+      app.kubernetes.io/instance: "proof"
+      app.kubernetes.io/component: anomaly
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flowforge
+        app.kubernetes.io/instance: "proof"
+        app.kubernetes.io/component: anomaly
+      annotations:
+        checksum/config: 070c8c47eae0c47824c19fa90e365748e563316ffcbb7a8a29efb0e02e86c6f3
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: anomaly
+          image: "flowforge-anomaly-engine:local"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: proof-flowforge-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: REDIS_URL
+          startupProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: "/healthz"
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "2"
+              memory: 1Gi
+            requests:
+              cpu: 300m
+              memory: 384Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proof-flowforge-api
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flowforge
+      app.kubernetes.io/instance: "proof"
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flowforge
+        app.kubernetes.io/instance: "proof"
+        app.kubernetes.io/component: api
+      annotations:
+        checksum/config: 070c8c47eae0c47824c19fa90e365748e563316ffcbb7a8a29efb0e02e86c6f3
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: "flowforge-api:local"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: proof-flowforge-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: REDIS_URL
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: ADMIN_TOKEN
+            - name: WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: WEBHOOK_SECRET
+          startupProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: "/healthz"
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "1"
+              memory: 768Mi
+            requests:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proof-flowforge-web
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: web
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flowforge
+      app.kubernetes.io/instance: "proof"
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flowforge
+        app.kubernetes.io/instance: "proof"
+        app.kubernetes.io/component: web
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: "flowforge-web:local"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: HOSTNAME
+              value: "0.0.0.0"
+            - name: PORT
+              value: "3000"
+          startupProbe:
+            httpGet:
+              path: "/"
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: "/"
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: "/"
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+            requests:
+              cpu: 100m
+              memory: 192Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: flowforge/templates/services.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: proof-flowforge-worker
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+    app.kubernetes.io/component: worker
+spec:
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: flowforge
+      app.kubernetes.io/instance: "proof"
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: flowforge
+        app.kubernetes.io/instance: "proof"
+        app.kubernetes.io/component: worker
+      annotations:
+        checksum/config: 070c8c47eae0c47824c19fa90e365748e563316ffcbb7a8a29efb0e02e86c6f3
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: "flowforge-worker:local"
+          imagePullPolicy: IfNotPresent
+          command: ["node", "apps/worker/dist/main.js"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: proof-flowforge-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: REDIS_URL
+            - name: LLM_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: "flowforge-runtime"
+                  key: LLM_KEY
+          startupProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: "/healthz"
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: "/livez"
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+          resources:
+            limits:
+              cpu: "1"
+              memory: 768Mi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+# Source: flowforge/templates/hpa.yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: proof-flowforge-worker
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: proof-flowforge-worker
+  minReplicas: 2
+  maxReplicas: 8
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 30
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+# Source: flowforge/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: proof-flowforge
+  labels:
+    app.kubernetes.io/name: flowforge
+    app.kubernetes.io/instance: "proof"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: "nginx"
+  tls:
+    - hosts: ["flowforge.test"]
+      secretName: "flowforge-tls"
+  rules:
+    - host: "flowforge.test"
+      http:
+        paths:
+          - path: "/api"
+            pathType: Prefix
+            backend:
+              service:
+                name: proof-flowforge-api
+                port:
+                  name: http
+          - path: "/hooks"
+            pathType: Prefix
+            backend:
+              service:
+                name: proof-flowforge-api
+                port:
+                  name: http
+          - path: "/ws"
+            pathType: Prefix
+            backend:
+              service:
+                name: proof-flowforge-api
+                port:
+                  name: http
+          - path: "/"
+            pathType: Prefix
+            backend:
+              service:
+                name: proof-flowforge-web
+                port:
+                  name: http
